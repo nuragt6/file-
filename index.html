@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<title>Apna Tools — P2P</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap" rel="stylesheet"/>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  /* ── Core Black & White Theme ── */
+  :root { --bg: #000; --fg: #fff; --gray: #888; --border: rgba(255,255,255,0.15); }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Poppins', sans-serif; background: var(--bg); color: var(--fg); min-height: 100dvh; overflow-x: hidden; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
+  
+  .bg-glow { position: fixed; inset: -50%; background: radial-gradient(circle at 50% 50%, rgba(255,255,255,0.04) 0%, transparent 60%); z-index: 0; animation: pulse 8s infinite alternate; pointer-events: none; }
+  @keyframes pulse { 0% { transform: scale(0.9); opacity: 0.5; } 100% { transform: scale(1.1); opacity: 1; } }
+  
+  .page { position: relative; z-index: 1; display: flex; flex-direction: column; flex: 1; }
+  
+  /* ── Header ── */
+  header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); background: rgba(0,0,0,0.8); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 100; }
+  .logo { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+  .logo-icon { width: 24px; height: 24px; background: var(--fg); border-radius: 6px; }
+  .status { font-size: 10px; font-weight: 600; text-transform: uppercase; color: var(--gray); display: flex; align-items: center; gap: 6px; border: 1px solid var(--border); padding: 4px 10px; border-radius: 50px; }
+  .dot { width: 6px; height: 6px; background: var(--fg); border-radius: 50%; box-shadow: 0 0 8px var(--fg); animation: blink 2s infinite; }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  /* ── Main Layout ── */
+  main { flex: 1; padding: 16px; max-width: 600px; margin: 0 auto; width: 100%; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+  .panel { display: none; background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 16px; padding: 16px; animation: slideUp 0.4s ease; width: 100%; }
+  .panel.active { display: flex; flex-direction: column; gap: 12px; }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  .label { font-size: 10px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; color: var(--gray); }
+
+  /* ── Inputs & Buttons ── */
+  .row { display: flex; gap: 8px; width: 100%; }
+  input { flex: 1; background: #111; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-family: inherit; font-size: 16px; color: var(--fg); outline: none; transition: border 0.3s; width: 100%; }
+  input:focus { border-color: var(--fg); }
+  input.large-code { font-size: 24px; font-weight: 800; text-align: center; letter-spacing: 8px; }
+  
+  .btn { background: var(--fg); color: var(--bg); font-family: inherit; font-size: 13px; font-weight: 800; text-transform: uppercase; padding: 12px 16px; border-radius: 10px; border: none; cursor: pointer; transition: transform 0.2s; white-space: nowrap; display: flex; align-items: center; justify-content: center; text-align: center; width: 100%; }
+  .btn:active { transform: scale(0.95); }
+  .btn-outline { background: transparent; color: var(--fg); border: 1px solid var(--border); }
+  .code-display { font-size: 36px; font-weight: 800; letter-spacing: 12px; text-align: center; padding: 24px 10px; background: #111; border-radius: 12px; border: 1px solid var(--border); margin: 10px 0; }
+
+  /* ── Video Player ── */
+  .video-wrap { width: 100%; border-radius: 12px; overflow: hidden; background: #111; border: 1px solid var(--border); line-height: 0; margin-bottom: 4px; }
+  video { width: 100%; height: auto; filter: grayscale(100%) contrast(1.1); object-fit: cover; }
+
+  /* ── Chat System ── */
+  .chat-box { flex: 1; min-height: 120px; max-height: 180px; overflow-y: auto; background: rgba(0,0,0,0.5); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; scroll-behavior: smooth; }
+  .msg { padding: 8px 12px; border-radius: 10px; max-width: 85%; font-size: 13px; word-wrap: break-word; }
+  .msg.self { align-self: flex-end; background: var(--fg); color: var(--bg); border-bottom-right-radius: 2px; }
+  .msg.peer { align-self: flex-start; background: #1a1a1a; color: var(--fg); border: 1px solid var(--border); border-bottom-left-radius: 2px; }
+  .sys-msg { align-self: center; font-size: 10px; color: var(--gray); text-transform: uppercase; letter-spacing: 1px; text-align: center; margin: 4px 0; }
+
+  /* ── Transfer Elements ── */
+  .transfer-box { display: none; background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 12px; padding: 16px; width: 100%; }
+  .transfer-box.active { display: block; }
+  .t-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+  .t-percent { font-size: 28px; font-weight: 800; line-height: 1; }
+  .t-bar-wrap { height: 8px; background: rgba(255,255,255,0.1); border-radius: 10px; overflow: hidden; margin-bottom: 16px; }
+  .t-bar { height: 100%; width: 0%; background: var(--fg); box-shadow: 0 0 10px var(--fg); transition: width 0.3s linear; }
+  
+  .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .metric-box { background: rgba(0,0,0,0.4); border: 1px solid var(--border); border-radius: 8px; padding: 8px 4px; }
+  .m-lbl { font-size: 9px; font-weight: 600; text-transform: uppercase; color: var(--gray); margin-bottom: 4px; }
+  .m-val { font-size: 12px; font-weight: 800; }
+  
+  /* ── Custom Alert Box ── */
+  #incomingPrompt { border: 1px solid #fff; box-shadow: 0 0 15px rgba(255,255,255,0.2); }
+  /* ── Footer / Disclaimer ── */
+  footer {
+    text-align: center;
+    padding: 16px 20px;
+    font-size: 9px;
+    color: var(--gray);
+    line-height: 1.5;
+    border-top: 1px solid var(--border);
+    margin-top: auto; /* Pushes footer to the bottom */
+    background: rgba(0,0,0,0.5);
+  }
+  footer span { color: #ff4444; font-weight: 600; }
+
+</style>
+</head>
+<body>
+
+<div class="bg-glow"></div>
+
+<div class="page">
+  <header>
+    <div class="logo"><div class="logo-icon"></div> Apna Tools</div>
+    <div class="status"><div class="dot"></div> <span id="onlineCountTxt">1</span> Online</div>
+  </header>
+
+  <main>
+    <div class="panel active" id="setupPanel">
+      <div class="label">Start a P2P Session</div>
+      <button class="btn" style="padding: 16px;" onclick="hostRoom()">Create Room</button>
+      <div style="text-align: center; color: var(--gray); font-size: 12px; margin: 8px 0;">— OR —</div>
+      <div class="row">
+        <input type="tel" id="joinInput" class="large-code" maxlength="6" placeholder="000000" autocomplete="off"/>
+        <button class="btn btn-outline" style="padding: 0 24px; width: auto;" onclick="joinRoom()">Join</button>
+      </div>
+    </div>
+
+    <div class="panel" id="waitingPanel">
+      <div class="label">Share this code</div>
+      <div class="code-display" id="roomCodeDisplay">------</div>
+      <div class="sys-msg">Waiting for peer to join...</div>
+    </div>
+
+    <div class="panel" id="sessionPanel">
+      
+      <div class="video-wrap">
+        <video id="bgVideo" autoplay playsinline muted>
+            <source src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4" type="video/mp4">
+        </video>
+      </div>
+
+      <div class="chat-box" id="chatBox">
+        <div class="sys-msg">Connection Secure. Encrypted.</div>
+      </div>
+      <div class="row">
+        <input type="text" id="chatInput" placeholder="Message..." onkeypress="if(event.key==='Enter') sendChat()"/>
+        <button class="btn" style="width: auto; padding: 0 20px;" onclick="sendChat()">Send</button>
+      </div>
+
+      <input type="file" id="fileInput" style="display: none;"/>
+      <button class="btn btn-outline" id="sendFileBtn" onclick="document.getElementById('fileInput').click()">Select & Send File</button>
+
+      <div class="transfer-box" id="incomingPrompt">
+        <div class="label" style="text-align: center; color: #fff; margin-bottom: 8px;">Incoming File Request</div>
+        <div id="incomingFileName" style="font-size: 13px; text-align: center; margin-bottom: 12px; word-break: break-all;">-</div>
+        <div class="row">
+            <button class="btn btn-outline" onclick="rejectIncoming()">Reject</button>
+            <button class="btn" onclick="acceptIncoming()">Accept File</button>
+        </div>
+      </div>
+
+      <div class="transfer-box" id="transferUI">
+        <div class="t-header">
+            <span class="label" id="tStatus">Sending...</span>
+            <span class="t-percent" id="tPercent">0%</span>
+        </div>
+        <div class="t-bar-wrap"><div class="t-bar" id="tBar"></div></div>
+        
+        <div class="metrics-grid">
+            <div class="metric-box">
+                <div class="m-lbl">Transferred</div>
+                <div class="m-val" id="metricXfer">0 B</div>
+            </div>
+            <div class="metric-box">
+                <div class="m-lbl">Speed</div>
+                <div class="m-val" id="metricSpeed">0 MB/s</div>
+            </div>
+            <div class="metric-box">
+                <div class="m-lbl">Time Left</div>
+                <div class="m-val" id="metricEta">--:--</div>
+            </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+  </main>
+  <footer>
+    <strong>Disclaimer:</strong> Apna Tools provides a direct, unmonitored P2P connection. We do not store, scan, or verify transferred files. You are solely responsible for ensuring the safety of accepted files. <span>Do not accept unknown .apk or .exe files.</span>
+</footer>
+</div> 
+</div>
+<script>
+/* ══════════════════════════════════
+   1. GLOBALS & SOCKET
+══════════════════════════════════ */
+const socket = io();
+let roomCode = null;
+let isInitiator = false;
+
+// WebRTC
+let pc;
+let controlChannel;
+let fileChannel;
+const CHUNK_SIZE = 65536; 
+const STUN = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+// File System
+let fileToSend = null;
+let incomingMeta = null;
+let receiveBuffer = []; 
+let bytesTransferred = 0;
+let lastBytes = 0;
+let speedInterval;
+let isTransferring = false;
+
+socket.on('online-count', count => { document.getElementById('onlineCountTxt').innerText = count; });
+
+/* ══════════════════════════════════
+   2. ROOM SETUP
+══════════════════════════════════ */
+function hostRoom() {
+    isInitiator = true;
+    roomCode = Math.floor(100000 + Math.random() * 900000).toString();
+    document.getElementById('roomCodeDisplay').innerText = roomCode;
+    switchUI('waitingPanel');
+    socket.emit('join-room', roomCode);
+}
+
+function joinRoom() {
+    const code = document.getElementById('joinInput').value;
+    if (code.length !== 6) return alert("Enter 6 digits");
+    isInitiator = false;
+    roomCode = code;
+    socket.emit('join-room', roomCode);
+    switchUI('waitingPanel');
+}
+
+socket.on('peer-joined', () => {
+    if (isInitiator) initWebRTC();
+});
+
+function switchUI(id) {
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+}
+
+/* ══════════════════════════════════
+   3. WEBRTC CONNECT
+══════════════════════════════════ */
+function initWebRTC() {
+    setupPC();
+    controlChannel = pc.createDataChannel('control');
+    fileChannel = pc.createDataChannel('file');
+    setupControl(controlChannel);
+    setupFile(fileChannel);
+
+    pc.createOffer().then(offer => {
+        pc.setLocalDescription(offer);
+        socket.emit('signal', { room: roomCode, signal: { type: 'offer', offer } });
+    });
+}
+
+socket.on('signal', async (data) => {
+    if (!pc) setupPC();
+    if (data.type === 'offer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit('signal', { room: roomCode, signal: { type: 'answer', answer } });
+    } else if (data.type === 'answer') {
+        pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+    } else if (data.type === 'candidate') {
+        pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+    }
+});
+
+function setupPC() {
+    pc = new RTCPeerConnection(STUN);
+    pc.onicecandidate = (e) => {
+        if (e.candidate) socket.emit('signal', { room: roomCode, signal: { type: 'candidate', candidate: e.candidate } });
+    };
+    pc.ondatachannel = (e) => {
+        if (e.channel.label === 'control') setupControl(e.channel);
+        if (e.channel.label === 'file') setupFile(e.channel);
+    };
+}
+
+/* ══════════════════════════════════
+   4. CHAT & CONTROL
+══════════════════════════════════ */
+function setupControl(channel) {
+    controlChannel = channel;
+    channel.onopen = () => {
+        switchUI('sessionPanel');
+        const video = document.getElementById('bgVideo');
+        video.play().catch(e => console.log("Auto-play prevented"));
+    };
+
+    channel.onmessage = (e) => {
+        const data = JSON.parse(e.data);
+        
+        if (data.type === 'chat') {
+            appendChat(data.text, 'peer');
+        } 
+        else if (data.type === 'file-meta') {
+            incomingMeta = data;
+            appendSystemChat(`Peer wants to send: ${data.name}`);
+            
+            // SHOW THE NEW IN-APP PROMPT INSTEAD OF BROWSER CONFIRM
+            document.getElementById('incomingFileName').innerText = `${data.name} (${fmtSize(data.size)})`;
+            document.getElementById('incomingPrompt').style.display = 'block';
+        } 
+        else if (data.type === 'file-ready') {
+            startSpeedMath(fileToSend.size, true);
+            sendChunks();
+        }
+        else if (data.type === 'file-reject') {
+            appendSystemChat("Peer rejected the file.");
+            resetTransferUI();
+        }
+    };
+}
+
+function sendChat() {
+    const input = document.getElementById('chatInput');
+    const text = input.value.trim();
+    if (!text || !controlChannel) return;
+    
+    controlChannel.send(JSON.stringify({ type: 'chat', text }));
+    appendChat(text, 'self');
+    input.value = '';
+}
+
+function appendChat(text, sender) {
+    const box = document.getElementById('chatBox');
+    const msg = document.createElement('div');
+    msg.className = `msg ${sender}`;
+    msg.innerText = text;
+    box.appendChild(msg);
+    box.scrollTop = box.scrollHeight;
+}
+function appendSystemChat(text) {
+    const box = document.getElementById('chatBox');
+    box.innerHTML += `<div class="sys-msg">${text}</div>`;
+    box.scrollTop = box.scrollHeight;
+}
+
+/* ══════════════════════════════════
+   5. FILE TRANSFER
+══════════════════════════════════ */
+document.getElementById('fileInput').addEventListener('change', (e) => {
+    if (!e.target.files.length || isTransferring) return;
+    fileToSend = e.target.files[0];
+    isTransferring = true;
+    document.getElementById('sendFileBtn').disabled = true;
+    
+    appendSystemChat(`Asking peer to accept ${fileToSend.name}...`);
+    controlChannel.send(JSON.stringify({ type: 'file-meta', name: fileToSend.name, size: fileToSend.size }));
+});
+
+// New functions for the custom prompt buttons
+function acceptIncoming() {
+    document.getElementById('incomingPrompt').style.display = 'none';
+    isTransferring = true;
+    receiveBuffer = []; 
+    document.getElementById('sendFileBtn').disabled = true;
+    startSpeedMath(incomingMeta.size, false);
+    controlChannel.send(JSON.stringify({ type: 'file-ready' }));
+}
+
+function rejectIncoming() {
+    document.getElementById('incomingPrompt').style.display = 'none';
+    controlChannel.send(JSON.stringify({ type: 'file-reject' }));
+    appendSystemChat("You rejected the file.");
+}
+
+function setupFile(channel) {
+    fileChannel = channel;
+    channel.binaryType = 'arraybuffer';
+    channel.bufferedAmountLowThreshold = CHUNK_SIZE * 50; 
+    
+    channel.onbufferedamountlow = () => {
+        if (fileToSend && isTransferring) sendChunks();
+    };
+
+    channel.onmessage = (e) => {
+        if (!isTransferring) return;
+        receiveBuffer.push(e.data);
+        bytesTransferred += e.data.byteLength;
+
+        if (bytesTransferred >= incomingMeta.size) {
+            completeTransferAndDownload();
+        }
+    };
+}
+
+let offset = 0;
+function sendChunks() {
+    if (!fileChannel || fileChannel.readyState !== 'open') return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        fileChannel.send(e.target.result);
+        offset += e.target.result.byteLength;
+        bytesTransferred = offset; 
+
+        if (offset < fileToSend.size) {
+            if (fileChannel.bufferedAmount < fileChannel.bufferedAmountLowThreshold) sendChunks();
+        } else {
+            completeTransferSender();
+        }
+    };
+    reader.readAsArrayBuffer(fileToSend.slice(offset, offset + CHUNK_SIZE));
+}
+
+function completeTransferAndDownload() {
+    clearInterval(speedInterval);
+    document.getElementById('tPercent').innerText = "100%";
+    document.getElementById('tBar').style.width = "100%";
+    document.getElementById('tStatus').innerText = "Complete ✓";
+    appendSystemChat("File Received. Downloading...");
+    
+    const blob = new Blob(receiveBuffer);
+    const downloadUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = incomingMeta.name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    
+    receiveBuffer = [];
+    setTimeout(resetTransferUI, 3000);
+}
+
+function completeTransferSender() {
+    clearInterval(speedInterval);
+    document.getElementById('tPercent').innerText = "100%";
+    document.getElementById('tBar').style.width = "100%";
+    document.getElementById('tStatus').innerText = "Complete ✓";
+    appendSystemChat("File sent successfully!");
+    setTimeout(resetTransferUI, 3000);
+}
+
+/* ══════════════════════════════════
+   6. METRICS
+══════════════════════════════════ */
+function startSpeedMath(totalSize, sending) {
+    bytesTransferred = 0; lastBytes = 0; offset = 0;
+    const ui = document.getElementById('transferUI');
+    ui.classList.add('active');
+    document.getElementById('tStatus').innerText = sending ? "Sending..." : "Receiving...";
+
+    speedInterval = setInterval(() => {
+        let currentSpeed = bytesTransferred - lastBytes;
+        lastBytes = bytesTransferred;
+        
+        let percent = (bytesTransferred / totalSize) * 100;
+        document.getElementById('tBar').style.width = percent + '%';
+        document.getElementById('tPercent').innerText = percent.toFixed(1) + '%';
+        
+        document.getElementById('metricXfer').innerText = fmtSize(bytesTransferred);
+        document.getElementById('metricSpeed').innerText = fmtSpeed(currentSpeed);
+        
+        if (currentSpeed > 0) {
+            document.getElementById('metricEta').innerText = fmtEta((totalSize - bytesTransferred) / currentSpeed);
+        }
+    }, 1000);
+}
+
+function resetTransferUI() {
+    isTransferring = false;
+    fileToSend = null; incomingMeta = null;
+    document.getElementById('sendFileBtn').disabled = false;
+    document.getElementById('transferUI').classList.remove('active');
+    document.getElementById('fileInput').value = ""; // Reset file input so you can send same file again
+}
+
+function fmtSize(b) { if(b===0) return '0 B'; const k=1024, sizes=['B','KB','MB','GB']; const i=Math.floor(Math.log(b)/Math.log(k)); return parseFloat((b/Math.pow(k,i)).toFixed(2))+' '+sizes[i]; }
+function fmtSpeed(bps) { return fmtSize(bps) + '/s'; }
+function fmtEta(s) { if (!isFinite(s)) return '--:--'; const m=Math.floor(s/60), sec=Math.floor(s%60); return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`; }
+</script>
+</body>
+</html>
